@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Create a spool in Watchtower and print the new spool id(s) as JSON.
 
-Reads WATCHTOWER_URL and WATCHTOWER_API_KEY from a .env file next to the
-project root (or the environment). Standard library only.
+Reads WATCHTOWER_URL and WATCHTOWER_API_KEY (and optional DEFAULT_LOCATION) from
+the environment or the .env file in this folder. Standard library only.
 
 Usage:
   create_spool.py --material PLA --color "Black" [--manufacturer Panchroma] \
@@ -14,24 +14,13 @@ Output (stdout): {"spool_ids": [123], "request": {...}}
 """
 import argparse
 import json
-import os
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path
+
+import wtconfig
 
 
-def load_env():
-    here = Path(__file__).resolve().parent
-    for p in (here / ".env", here.parent / ".env"):
-        if p.is_file():
-            for line in p.read_text().splitlines():
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-            break
 
 
 def main():
@@ -49,11 +38,15 @@ def main():
     ap.add_argument("--density", type=float)
     ap.add_argument("--sku")
     ap.add_argument("--cost", type=float)
-    ap.add_argument("--location")
+    ap.add_argument("--location", help="Watchtower location (default: DEFAULT_LOCATION from .env)")
     ap.add_argument("--notes")
     ap.add_argument("--purchase-date", help="YYYY-MM-DD")
     ap.add_argument("--dry-run", action="store_true", help="print the request, send nothing")
     a = ap.parse_args()
+    if a.color_hex and not a.color_hex.startswith("#"):
+        a.color_hex = "#" + a.color_hex  # Watchtower rejects bare RRGGBB
+    if a.location is None:
+        a.location = wtconfig.default_location()
 
     body = {"material_type": a.material, "color": a.color}
     for key, val in [
@@ -72,18 +65,10 @@ def main():
         print(json.dumps({"spool_ids": [], "request": body, "dry_run": True}, indent=2))
         return 0
 
-    load_env()
-    base = os.environ.get("WATCHTOWER_URL", "").rstrip("/")
-    if not base:
-        print("WATCHTOWER_URL is missing; put it in the .env file", file=sys.stderr)
-        return 2
-    key = os.environ.get("WATCHTOWER_API_KEY", "")
-    if not key or key.startswith("paste"):
-        print("WATCHTOWER_API_KEY is missing; put it in the .env file", file=sys.stderr)
-        return 2
+    base, key = wtconfig.watchtower()
 
     req = urllib.request.Request(
-        f"{base}/api/public/v1/spools",
+        f"{base}/spools",
         data=json.dumps(body).encode(),
         method="POST",
         headers={
@@ -100,7 +85,7 @@ def main():
         print(f"Watchtower returned HTTP {e.code}: {detail}", file=sys.stderr)
         return 1
     except urllib.error.URLError as e:
-        print(f"Could not reach {base} (check your network/VPN): {e.reason}", file=sys.stderr)
+        print(f"Could not reach {base} (check the URL and your network/VPN): {e.reason}", file=sys.stderr)
         return 1
 
     if not resp.get("success"):

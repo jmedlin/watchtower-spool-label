@@ -11,4 +11,5 @@ if [ ! -f .env ]; then
   chmod 600 .env
   echo "Created .env: fill in WATCHTOWER_URL, WATCHTOWER_API_KEY and PRINTER_URI."
 fi
+command -v snmpget >/dev/null || echo "Note: label.py media needs snmpget (net-snmp; built into macOS, 'apt install snmp' on Debian/Ubuntu)."
 echo "Ready. Try: .venv/bin/python print_label.py --spool-id 42 --manufacturer Panchroma --material PLA --variant Matte --color Black --preview /tmp/label.png --dry-run"

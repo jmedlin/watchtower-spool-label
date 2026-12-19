@@ -13,7 +13,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import glob
 import os
 import sys
 from pathlib import Path
@@ -21,6 +20,8 @@ from urllib.parse import quote, urlencode
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
+
+import wtconfig
 
 HERE = Path(__file__).resolve().parent
 
@@ -30,14 +31,6 @@ MARGIN = 6          # inner padding (dots, ~0.5 mm)
 TEXT_RIGHT = 340    # left text column may extend to here at most
 QR_GAP = 10         # gap between text column and QR
 ID_COL_W = 62       # width reserved for the rotated ID at the far right
-
-
-def load_env() -> None:
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(HERE / ".env")
-    except ImportError:
-        pass
 
 
 # ---------- fonts ----------
@@ -241,7 +234,6 @@ def send(data: bytes, uri: str) -> None:
 
 
 def main(argv=None) -> int:
-    load_env()
     p = argparse.ArgumentParser(description="Render and print a Watchtower spool label (62x29mm).")
     p.add_argument("--spool-id", required=True, help="Watchtower spool ID (printed sideways, goes in the QR)")
     p.add_argument("--manufacturer", required=True)
@@ -251,17 +243,17 @@ def main(argv=None) -> int:
     p.add_argument("--copies", type=int, default=1, choices=[1, 2, 3, 4])
     p.add_argument("--preview", help="write the rendered label to this PNG path")
     p.add_argument("--dry-run", action="store_true", help="render and build printer data, but don't send")
-    p.add_argument("--base-url", default=os.getenv("WATCHTOWER_URL"),
-                   help="Watchtower URL encoded in the QR (default: WATCHTOWER_URL from .env)")
-    p.add_argument("--printer", default=os.getenv("PRINTER_URI"),
-                   help="e.g. tcp://<printer-ip>:9100 or usb://0x04f9:0x209d (default: PRINTER_URI from .env)")
-    p.add_argument("--model", default=os.getenv("PRINTER_MODEL", "QL-820NWB"))
-    p.add_argument("--label", default=os.getenv("LABEL_SIZE", "62x29"))
+    p.add_argument("--base-url", help="Watchtower URL encoded in the QR (default: WATCHTOWER_URL from .env)")
+    p.add_argument("--printer", help="tcp://<printer-ip>:9100 (default: PRINTER_URI or PRINTER_HOST from .env)")
+    p.add_argument("--model", help="default: PRINTER_MODEL from .env, else QL-820NWB")
+    p.add_argument("--label", help="default: LABEL_SIZE from .env, else 62x29 (the only supported size)")
     a = p.parse_args(argv)
-    if not a.base_url:
-        p.error("set WATCHTOWER_URL in .env (or pass --base-url)")
-    if not a.printer and not a.dry_run:
-        p.error("set PRINTER_URI in .env (or pass --printer)")
+    a.base_url = (a.base_url or wtconfig.watchtower_url()).rstrip("/")
+    a.printer = a.printer or (wtconfig.printer_uri() if a.dry_run else wtconfig.require_printer_uri())
+    a.model = a.model or wtconfig.printer_model()
+    a.label = a.label or wtconfig.label_size()
+    if a.label != "62x29":
+        p.error(f"this spool label layout only supports 62x29 die-cut labels (LABEL_SIZE={a.label})")
 
     img = render(str(a.spool_id), a.manufacturer, a.material, a.variant or None, a.color, a.base_url)
     if a.preview:
